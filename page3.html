@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+   <title>華語 AI 百寶箱 (Gemini Hybrid Ultimate)</title>
+  
+   <!-- Tailwind CSS -->
+   <script src="https://cdn.tailwindcss.com"></script>
+  
+   <!-- Babel for JSX -->
+   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+
+   <style>
+       /* Custom Scrollbar */
+       ::-webkit-scrollbar { width: 6px; height: 6px; }
+       ::-webkit-scrollbar-track { background: transparent; }
+       ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+       ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+       .scrollbar-hide::-webkit-scrollbar { display: none; }
+       .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+      
+       body { font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; background-color: #F8FAFC; }
+      
+       @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+       .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
+      
+       /* Ken Burns Effect for Dynamic Visuals */
+       @keyframes ken-burns {
+           0% { transform: scale(1.0); }
+           100% { transform: scale(1.1); }
+       }
+       .animate-ken-burns { animation: ken-burns 20s ease-out infinite alternate; }
+
+
+       .zoom-in { animation: zoomIn 0.2s ease-out; }
+       @keyframes zoomIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+   </style>
+</head>
+<body>
+   <div id="root"></div>
+
+
+   <script type="text/babel" data-type="module">
+       import React, { useState, useEffect, useRef } from 'https://esm.sh/react@18.2.0';
+       import { createRoot } from 'https://esm.sh/react-dom@18.2.0/client';
+      
+       import {
+           Menu, BookOpen, PenTool, MessageCircle, Bot, Headphones,
+           Settings, LogIn, Globe, ChevronRight, Home, Zap,
+           RefreshCw, FileText, Download, X, User, GraduationCap,
+           Code, Sparkles, Copy, Layers, PlayCircle, Star, Share2,
+           ArrowRight, Mic, Volume2, Image as ImageIcon, Send, Sliders,
+           CheckCircle2, AlertCircle, Lightbulb, Search, Loader2, Key, Rocket, Gem,
+           PauseCircle, Book, Eye, Camera, ChevronDown, Save, Trash2, BarChart3,
+           Layout, Play, EyeOff, SplitSquareHorizontal, ArrowRightLeft, UserCircle2,
+           HelpCircle, XCircle
+       } from 'https://esm.sh/lucide-react@0.292.0';
+
+
+       // --- Shared Constants & Helpers ---
+      
+       const pcmToWav = (pcmData, sampleRate = 24000) => {
+           const binaryString = window.atob(pcmData);
+           const len = binaryString.length;
+           const bytes = new Uint8Array(len);
+           for (let i = 0; i < len; i++) {
+               bytes[i] = binaryString.charCodeAt(i);
+           }
+           const wavHeader = new ArrayBuffer(44);
+           const view = new DataView(wavHeader);
+           const writeString = (view, offset, string) => {
+               for (let i = 0; i < string.length; i++) {
+                   view.setUint8(offset + i, string.charCodeAt(i));
+               }
+           };
+           writeString(view, 0, 'RIFF');
+           view.setUint32(4, 36 + bytes.length, true);
+           view.setUint32(8, 0x57415645, true);
+           writeString(view, 12, 'fmt ');
+           view.setUint32(16, 16, true);
+           view.setUint16(20, 1, true);
+           view.setUint16(22, 1, true);
+           view.setUint32(24, sampleRate, true);
+           view.setUint32(28, sampleRate * 2, true);
+           view.setUint16(32, 2, true);
+           view.setUint16(34, 16, true);
+           writeString(view, 36, 'data');
+           view.setUint32(40, bytes.length, true);
+           const blob = new Blob([view, bytes], { type: 'audio/wav' });
+           return URL.createObjectURL(blob);
+       };
+
+
+       const callGeminiAPI = async (apiKey, prompt, systemInstruction = "", jsonMode = false) => {
+           const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+           const payload = {
+               contents: [{ parts: [{ text: prompt }] }],
+               systemInstruction: { parts: [{ text: systemInstruction }] },
+               generationConfig: { temperature: 0.7, maxOutputTokens: 2000, ...(jsonMode && { responseMimeType: "application/json" }) }
+           };
+           const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+           if (!response.ok) throw new Error(`API Error: ${response.status}`);
+           const data = await response.json();
+           const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+           if (!text) throw new Error("No content generated");
+           return jsonMode ? JSON.parse(text) : text;
+       };
+
+
+       const Button = ({ children, onClick, variant = 'primary', className = '', disabled = false, size = 'md' }) => {
+           const base = "font-medium transition-all duration-200 flex items-center justify-center gap-2 shadow-sm active:scale-95 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100";
+           const sizes = { sm: "px-3 py-1.5 text-sm", md: "px-4 py-2", lg: "px-6 py-3 text-lg" };
+           const variants = {
+               primary: "bg-[#006699] text-white hover:bg-[#005580]",
+               secondary: "bg-[#FFB347] text-gray-900 hover:bg-[#ffa524]",
+               outline: "border border-[#006699] text-[#006699] hover:bg-blue-50",
+               ghost: "text-gray-600 hover:bg-gray-100",
+               dark: "bg-gray-800 text-gray-200 hover:bg-gray-900",
+               trial: "bg-emerald-600 text-white hover:bg-emerald-700",
+               home: "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 hover:text-[#006699]"
+           };
+           return <button onClick={onClick} disabled={disabled} className={`${base} ${sizes[size]} ${variants[variant]} ${className}`}>{children}</button>;
+       };
+
+
+       const Card = ({ children, title, icon: Icon, className = '', headerAction, noPadding = false }) => (
+           <div className={`bg-white rounded-xl shadow-md border border-gray-100 overflow-hidden flex flex-col ${className}`}>
+               {(title || Icon) && (
+                   <div className="bg-gray-50 px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+                       <div className="flex items-center gap-2">
+                           {Icon && <span className="text-[#FFB347]"><Icon size={20}/></span>}
+                           <h3 className="font-bold text-gray-800">{title}</h3>
+                       </div>
+                       {headerAction}
+                   </div>
+               )}
+               <div className={`${noPadding ? '' : 'p-4'} flex-1 overflow-auto`}>{children}</div>
+           </div>
+       );
+
+
+       // --- PART 1: PAGE 1 CONTENT (HomeApp) ---
+       // This is the logic from page1.html, adapted to be a component.
+      
+       const HomeApp = ({ apiKey, appMode, setAppMode, setIsSettingsOpen }) => {
+           // --- Page 1 Constants ---
+           const HOME_THEMES = [
+               { id: 'daily', icon: '☀️', name: '日常生活', scenarios: ['打招呼', '時間', '天氣', '買東西', '看醫生', '理髮', '找朋友'] },
+               { id: 'food', icon: '🍜', name: '飲食文化', scenarios: ['點餐', '推薦美食', '吃火鍋', '包餃子', '食材介紹', '菜單詢問', '用餐禮儀'] },
+               { id: 'transport', icon: '🚌', name: '交通出行', scenarios: ['問路', '搭公車', '買票', '訂房', '過海關', '租車', '遲到道歉'] },
+               { id: 'work', icon: '💼', name: '工作職場', scenarios: ['面試', '自我介紹', '開會', '提案', '電話', '報告', '請假'] },
+               { id: 'leisure', icon: '🎮', name: '休閒娛樂', scenarios: ['看電影', '唱歌', '旅遊', '打球', '玩遊戲', '興趣介紹', '週末計畫'] },
+           ];
+
+
+           const HOME_LEVELS = ['A1 入門', 'A2 初級', 'B1 中級', 'B2 中高級', 'C1 高級', 'C2 精通'];
+           const HOME_MODES = [
+               { id: 'narrative', name: '情境敘述', desc: '描述當下發生的事情' },
+               { id: 'experience', name: '經驗分享', desc: '講述過去的經歷' },
+               { id: 'suggestion', name: '實用建議', desc: '提供建議與指示' },
+           ];
+           const REWRITE_OPTIONS = [
+               { id: 'easier', name: '更簡單 (A1/A2)', desc: '降低難度，使用基礎詞彙' },
+               { id: 'harder', name: '更深入 (C1/C2)', desc: '增加成語與修辭' },
+               { id: 'colloquial', name: '超道地口語', desc: '加入台灣在地語助詞' },
+               { id: 'formal', name: '正式書面語', desc: '適合職場與新聞報導' },
+           ];
+           const QA_TYPES = [
+               { id: 'reading', name: '閱讀理解 (選擇題)', desc: '測試對文章內容的掌握' },
+               { id: 'true_false', name: '是非題判斷', desc: '快速檢核觀念正確性' },
+               { id: 'vocab', name: '詞彙運用測驗', desc: '測試文中關鍵詞的含義與用法' },
+           ];
+
+
+           const [activeTab, setActiveTab] = useState('generate');
+           const [activeTheme, setActiveTheme] = useState(HOME_THEMES[0]);
+           const [activeScenario, setActiveScenario] = useState(HOME_THEMES[0].scenarios[4]);
+           const [selectedLevel, setSelectedLevel] = useState(HOME_LEVELS[2]);
+           const [selectedMode, setSelectedMode] = useState(HOME_MODES[0]);
+          
+           // Rewrite State
+           const [rewriteOption, setRewriteOption] = useState(REWRITE_OPTIONS[2]);
+           const [customRewritePrompt, setCustomRewritePrompt] = useState('');
+           const [originalText, setOriginalText] = useState(null);
+           const [isComparing, setIsComparing] = useState(false);
+
+
+           // QA State
+           const [qaType, setQaType] = useState(QA_TYPES[0]);
+           const [userAnswers, setUserAnswers] = useState({});
+           const [showTeacherMode, setShowTeacherMode] = useState(false);
+
+
+           // AI Tutor State
+           const [chatHistory, setChatHistory] = useState([
+               { role: 'model', text: '你好！我是你的 AI 華語助教小華 😊。有什麼我可以幫你的嗎？' }
+           ]);
+           const [chatInput, setChatInput] = useState('');
+           const chatEndRef = useRef(null);
+
+
+           // UI State
+           const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+           const [fabOpen, setFabOpen] = useState(false);
+
+
+           // Data State
+           const [generatedText, setGeneratedText] = useState(null);
+           const [generatedMeta, setGeneratedMeta] = useState(null);
+           const [qaData, setQaData] = useState(null);
+           const [multimodalData, setMultimodalData] = useState({ image: null, audio: null });
+          
+           const [loadingState, setLoadingState] = useState({
+               generate: false, rewrite: false, qa: false, image: false, audio: false, chat: false, mms: false
+           });
+
+
+           // Mock generator for HomeApp
+           const generateMockText = (theme, scenario, level, mode) => {
+               return {
+                   content: `【體驗版模擬 - ${mode.name} / ${level}】\n情境：${scenario}\n\n這是一個關於${theme.name}的模擬文本。在體驗版模式下，我們提供預設的範例內容。若您切換至正式版，AI 將會根據您的設定即時生成更具創造性的文本。`,
+                   analysis: `【模擬 AI 分析】這段文本完全符合您所選的 ${level} 級要求。`,
+                   keywords: ['模擬', '體驗', '文本']
+               };
+           };
+
+
+           const handleGenerate = async () => {
+               setLoadingState(prev => ({ ...prev, generate: true }));
+               setQaData(null);
+               setMultimodalData({ image: null, audio: null });
+               setOriginalText(null);
+              
+               await new Promise(resolve => setTimeout(resolve, 1000));
+
+
+               if (appMode === 'trial') {
+                   const result = generateMockText(activeTheme, activeScenario, selectedLevel, selectedMode);
+                   setGeneratedText(result.content);
+                   setGeneratedMeta(result);
+               } else {
+                   const userPrompt = `請為我創作一份華語教材：- 主題：${activeTheme.name} - 情境：${activeScenario} - 程度：${selectedLevel} - 句型模式：${selectedMode.name} - 要求：必須有具體的微型背景故事，語氣非常自然生活化。`;
+                   try {
+                       const res = await callGeminiAPI(apiKey, userPrompt, "資深華語教師", true);
+                       setGeneratedText(res.content || res);
+                       setGeneratedMeta(res);
+                   } catch (err) {
+                       setGeneratedText("生成失敗，請檢查 Key。");
+                   }
+               }
+               setLoadingState(prev => ({ ...prev, generate: false }));
+           };
+
+
+           // Only simplified handlers for brevity, logic mirrors page1
+           const breadcrumb = `首頁 > ${activeTab === 'generate' ? '文本生成' : activeTab === 'rewrite' ? '智能改寫' : activeTab === 'qa' ? '智慧問答' : 'AI 助教'} > ${activeTheme.name} > ${activeScenario}`;
+
+
+           return (
+               <div className="flex flex-1 overflow-hidden w-full h-full bg-slate-50 relative">
+                   {/* Sidebar */}
+                   <aside className={`absolute lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 transform transition-transform duration-300 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:w-0 lg:opacity-0'}`}>
+                       <div className="p-4 border-b border-slate-100 bg-orange-50/50"><h2 className="text-sm font-bold text-orange-800 uppercase flex items-center gap-2"><Layout size={16} /> 主題情境</h2></div>
+                       <div className="flex-1 overflow-y-auto p-2 space-y-1 h-full pb-20">
+                           {HOME_THEMES.map((theme) => (
+                               <div key={theme.id} className="rounded-lg overflow-hidden">
+                                   <button onClick={() => setActiveTheme(theme)} className={`w-full flex items-center justify-between p-3 text-left ${activeTheme.id === theme.id ? 'bg-blue-50 text-blue-800 font-medium' : 'text-slate-600 hover:bg-slate-50'}`}>
+                                       <span className="flex items-center gap-2">{theme.icon} {theme.name}</span>
+                                       {activeTheme.id === theme.id ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                                   </button>
+                                   {activeTheme.id === theme.id && (<div className="bg-slate-50 px-3 py-2 space-y-1">{theme.scenarios.map((scenario) => (<button key={scenario} onClick={() => setActiveScenario(scenario)} className={`w-full text-left px-3 py-2 text-sm rounded-md ${activeScenario === scenario ? 'bg-white shadow-sm text-orange-600 border-l-4 border-l-orange-500' : 'text-slate-500 hover:bg-slate-200'}`}>{scenario}</button>))}</div>)}
+                               </div>
+                           ))}
+                       </div>
+                   </aside>
+
+
+                   {/* Workspace */}
+                   <main className="flex-1 overflow-y-auto bg-slate-50 p-4 lg:p-8 relative">
+                       <div className="flex items-center gap-4 mb-4">
+                           <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 hover:bg-slate-100 rounded-lg text-slate-600">
+                               <Menu size={24} />
+                           </button>
+                           <div className="text-sm text-slate-500">
+                               {breadcrumb}
+                           </div>
+                       </div>
+
+
+                       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 pb-20">
+                           <div className="xl:col-span-12 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+                               {/* Tab Nav for HomeApp */}
+                               <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
+                                   {[
+                                       { id: 'generate', icon: PenTool, label: '文本生成' },
+                                       { id: 'rewrite', icon: RefreshCw, label: '智能改寫' },
+                                       { id: 'qa', icon: MessageCircle, label: '智慧問答' },
+                                       { id: 'ai_tutor', icon: GraduationCap, label: 'AI 助教' }
+                                   ].map((item) => (
+                                       <button key={item.id} onClick={() => setActiveTab(item.id)} className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors whitespace-nowrap ${activeTab === item.id ? 'bg-orange-50 text-orange-600 ring-1 ring-orange-200' : 'text-slate-600 hover:bg-slate-100'}`}>
+                                           <item.icon size={16} /> {item.label}
+                                       </button>
+                                   ))}
+                               </div>
+
+
+                               {/* Generate View */}
+                               {activeTab === 'generate' && (
+                                   <>
+                                       <div className="flex items-center gap-3 mb-6 pb-4 border-b border-slate-100">
+                                           <div className="p-2 bg-orange-100 rounded-lg text-orange-600"><PenTool size={24} /></div>
+                                           <div><h1 className="text-xl font-bold text-slate-800">智能文本生成</h1><p className="text-sm text-slate-500">選擇等級與模式開始創作</p></div>
+                                       </div>
+                                       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                           <div><label className="block text-sm font-semibold text-slate-700 mb-2">語言等級</label><div className="grid grid-cols-2 gap-2">{HOME_LEVELS.map((lvl) => (<button key={lvl} onClick={() => setSelectedLevel(lvl)} className={`px-2 py-2 text-xs rounded-lg border ${selectedLevel === lvl ? 'bg-blue-600 text-white' : 'hover:bg-slate-50'}`}>{lvl}</button>))}</div></div>
+                                           <div className="md:col-span-2"><label className="block text-sm font-semibold text-slate-700 mb-2">句型模式</label><div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{HOME_MODES.map((mode) => (<button key={mode.id} onClick={() => setSelectedMode(mode)} className={`p-3 rounded-xl border text-left ${selectedMode.id === mode.id ? 'bg-orange-50 border-orange-400' : 'hover:bg-slate-50'}`}><div className="font-bold text-sm">{mode.name}</div><div className="text-xs text-slate-500">{mode.desc}</div></button>))}</div></div>
+                                       </div>
+                                       <div className="mt-6 flex justify-end"><button onClick={handleGenerate} disabled={loadingState.generate} className="px-8 py-3 rounded-xl font-bold text-white bg-gradient-to-r from-orange-500 to-orange-600 shadow-lg flex items-center gap-2 hover:opacity-90 disabled:opacity-50">{loadingState.generate ? <RefreshCw className="animate-spin" /> : <Zap />} {loadingState.generate ? '生成中...' : '立即生成文本'}</button></div>
+                                   </>
+                               )}
+
+
+                               {/* Results Area */}
+                               {generatedText && (
+                                   <div className="mt-8 bg-slate-50 p-6 rounded-xl border border-slate-200">
+                                       <h3 className="font-bold text-slate-700 mb-4">生成結果</h3>
+                                       <div className="bg-white p-6 rounded-lg shadow-sm whitespace-pre-wrap leading-relaxed text-slate-800">
+                                           {generatedText}
+                                       </div>
+                                   </div>
+                               )}
+                           </div>
+                       </div>
+                   </main>
+               </div>
+           );
+       };
+
+
+       // --- PART 2: PAGE 3 CONTENT (ToolboxApp) ---
+       // This is the logic from page3.html
+      
+       const ToolboxApp = ({ apiKey, appMode }) => {
+           const THEMES = [
+               { id: 1, name: '日常生活', icon: '☀️', scenarios: ['打招呼', '時間', '天氣', '買東西', '看醫生', '理髮', '找朋友'] },
+               { id: 2, name: '飲食文化', icon: '🍜', scenarios: ['點餐', '推薦美食', '吃火鍋', '包餃子', '食材介紹', '菜單詢問', '用餐禮儀'] },
+               { id: 3, name: '交通出行', icon: '🚌', scenarios: ['問路', '搭公車', '買票', '訂房', '過海關', '租車', '遲到道歉'] },
+               { id: 4, name: '購物消費', icon: '🛍️', scenarios: ['詢價', '折扣', '退貨', '線上購物', '電子支付', '試穿衣服', '贈禮'] },
+               { id: 5, name: '工作職場', icon: '💼', scenarios: ['面試', '自我介紹', '開會', '提案', '電話', '報告', '請假'] },
+               { id: 6, name: '醫療保健', icon: '🏥', scenarios: ['掛號', '問診', '拿藥', '身體狀況', '運動建議', '預防保健', '心理諮詢'] },
+               { id: 7, name: '休閒娛樂', icon: '🎉', scenarios: ['看電影', '唱歌', '旅遊', '打球', '玩遊戲', '興趣介紹', '週末計畫'] },
+{ id: 'custom', name: '自訂主題', icon: '✨', scenarios: [] },
+           ];
+
+
+           const MM_SCENARIOS = [
+               { id: 'night_market', icon: '🍜', title: '夜市殺價', keyword: 'night market food stall taiwan', prompt: '在台灣夜市跟老闆殺價', desc: '學習如何在熱鬧的夜市中詢價與議價' },
+               { id: 'mrt', icon: '🚇', title: '捷運問路', keyword: 'taipei mrt station', prompt: '在捷運站詢問如何轉乘', desc: '掌握捷運站內的詢問與方向指引' },
+               { id: 'hospital', icon: '🏥', title: '醫院掛號', keyword: 'hospital reception counter', prompt: '在醫院櫃檯掛號看診', desc: '掛號流程與症狀描述的基礎對話' },
+           ];
+
+
+           const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C6'];
+           const PATTERNS = [
+               { id: 'narrative', name: '情境敘述', desc: '客觀描述人事物' },
+               { id: 'experience', name: '經驗分享', desc: '主觀感受與回憶' },
+               { id: 'advice', name: '實用建議', desc: '指引與解決方案' },
+           ];
+          
+           const [activeTab, setActiveTab] = useState('generate');
+           const [selectedTheme, setSelectedTheme] = useState(THEMES[0]);
+           const [customInput, setCustomInput] = useState('');
+           const [selectedScenario, setSelectedScenario] = useState(THEMES[0].scenarios[0]);
+           const [genLevel, setGenLevel] = useState('B1');
+           const [genPattern, setGenPattern] = useState('narrative');
+           const [genResult, setGenResult] = useState(null);
+           const [isGenerating, setIsGenerating] = useState(false);
+           const [mmScenario, setMmScenario] = useState(MM_SCENARIOS[0]);
+           const [mmData, setMmData] = useState(null);
+           const [isMmGen, setIsMmGen] = useState(false);
+
+
+           const handleGenerate = async () => {
+               setIsGenerating(true); setGenResult(null);
+               try {
+                   await new Promise(r => setTimeout(r, 800));
+                   if (appMode === 'trial') {
+                       setGenResult({ content: [{ type: "範例", text: "這是模擬生成的文本。", pinyin: "Zhè shì...", grammar_point: "模擬" }] });
+                   } else {
+                       const sys = `資深華語教師。輸出JSON: { "content": [{ "type": "...", "text": "...", "pinyin": "...", "grammar_point": "..." }] }`;
+                       const usr = `主題:${selectedTheme.name}, 情境:${selectedScenario}, 等級:${genLevel}, 句型:${genPattern}`;
+                       const apiRes = await callGeminiAPI(apiKey, usr, sys, true);
+                       setGenResult(apiRes);
+                   }
+               } catch(e) { console.error(e); } finally { setIsGenerating(false); }
+           };
+
+
+            const handleMmGenerate = async () => {
+               setIsMmGen(true); setMmData(null);
+               try {
+                   await new Promise(r => setTimeout(r, 1500));
+                   if (appMode === 'trial') {
+                       setMmData({
+                           script: [{ speaker: "A", text: "模擬對話..." }],
+                           visual_tags: ["模擬標籤"],
+                           culture_note: "這是模擬的文化說明。"
+                       });
+                   } else {
+                       const sys = `編劇。輸出JSON: { "script": [ { "speaker": "A", "text": "..." } ], "visual_tags": [], "culture_note": "..." }`;
+                       const usr = `情境「${mmScenario.title}」。等級${genLevel}。`;
+                       const res = await callGeminiAPI(apiKey, usr, sys, true);
+                       setMmData(res);
+                   }
+               } catch(e) { alert("生成失敗"); } finally { setIsMmGen(false); }
+           };
+
+
+           return (
+               <main className="max-w-7xl mx-auto px-4 py-6 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-6 relative z-0">
+                   {/* Sidebar */}
+                   <div className="lg:col-span-3 flex flex-col gap-4 animate-fade-in">
+                       {activeTab === 'multimodal' ? (
+                           <Card title="選擇情境" icon={Eye} className="h-full">
+                               <div className="grid grid-cols-2 gap-2">
+                                   {MM_SCENARIOS.map(s => (
+                                       <button key={s.id} onClick={() => { setMmScenario(s); setMmData(null); }} className={`p-2 rounded-lg text-left flex flex-col items-center justify-center gap-1 transition-all ${mmScenario.id === s.id ? 'bg-[#FFF4E6] border-2 border-[#FFB347] shadow-sm' : 'bg-gray-50 hover:bg-gray-100 border-2 border-transparent'}`}>
+                                           <span className="text-2xl">{s.icon}</span>
+                                           <span className="text-xs font-bold text-gray-700">{s.title}</span>
+                                       </button>
+                                   ))}
+                               </div>
+                           </Card>
+                       ) : (
+                           <>
+                               <Card title="選擇主題" icon={BookOpen} className="max-h-[40vh]">
+                                   <div className="grid gap-1">
+                                       {THEMES.map(t => <button key={t.id} onClick={() => setSelectedTheme(t)} className={`px-3 py-2 rounded-lg text-left flex items-center gap-2 ${selectedTheme.id === t.id ? 'bg-[#FFF4E6] text-[#b37400] font-bold border-l-4 border-[#FFB347]' : 'hover:bg-gray-50'}`}><span>{t.icon}</span><span>{t.name}</span></button>)}
+                                   </div>
+                               </Card>
+                              <Card className="flex-1">
+                                   <div className="mb-2 text-xs font-bold text-gray-400">目前主題：{selectedTheme.name}</div>
+                                   <div className="grid gap-1">
+                                       {/* --- 修改開始：加入自訂主題判斷 --- */}
+                                       {selectedTheme.id === 'custom' ? (
+                                           <div className="space-y-2">
+                                               <input 
+                                                   type="text" 
+                                                   value={customInput}
+                                                   onChange={(e) => setCustomInput(e.target.value)}
+                                                   placeholder="請輸入自訂情境..."
+                                                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#006699]"
+                                               />
+                                               <button 
+                                                   onClick={() => {
+                                                       if(customInput.trim()) {
+                                                            setSelectedScenario(customInput);
+                                                            alert(`已設定情境為：${customInput}`);
+                                                       }
+                                                   }}
+                                                   className="w-full bg-[#006699] text-white py-2 rounded-lg text-sm font-bold hover:bg-[#005580] transition"
+                                               >
+                                                   確認設定
+                                               </button>
+                                               <p className="text-[10px] text-gray-400">輸入後點擊確認，即可開始生成。</p>
+                                           </div>
+                                       ) : (
+                                           /* 原有的情境列表渲染邏輯 */
+                                           selectedTheme.scenarios.map((s, i) => (
+                                               <button key={i} onClick={() => setSelectedScenario(s)} className={`px-3 py-2 rounded text-left text-sm ${selectedScenario === s ? 'bg-[#006699] text-white' : 'hover:bg-gray-50'}`}>{s}</button>
+                                           ))
+                                       )}
+                                       {/* --- 修改結束 --- */}
+                                   </div>
+                               </Card>
+                           </>
+                       )}
+                   </div>
+
+
+                   {/* Content Area */}
+                   <div className="lg:col-span-9 flex flex-col gap-6 animate-fade-in" style={{animationDelay: '0.1s'}}>
+                       {/* Tab Nav for Toolbox */}
+                       <div className="flex gap-2 overflow-x-auto pb-2">
+                            {[{ id: 'generate', label: '文本生成', icon: PenTool }, { id: 'multimodal', label: '多模態', icon: Headphones }].map((item) => (
+                               <button key={item.id} onClick={() => setActiveTab(item.id)} className={`px-3 py-2 rounded-md flex items-center gap-2 text-sm font-medium transition-all ${activeTab === item.id ? 'bg-[#006699] text-white shadow-md' : 'text-gray-600 hover:bg-gray-100 bg-white'}`}><item.icon size={16}/> {item.label}</button>
+                           ))}
+                       </div>
+
+
+                       {activeTab === 'generate' && (
+                           <Card className="h-full border-[#FFB347]/20 border relative">
+                               <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
+                                   <div><h2 className="text-xl font-bold text-gray-800 flex items-center gap-2"><Zap className="text-[#FFB347]" size={20}/> 智能文本生成</h2><div className="text-sm text-gray-500 mt-1 flex items-center gap-1">{selectedTheme.name} <ChevronRight size={12}/> {selectedScenario}</div></div>
+                                   <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">{LEVELS.map(l => <button key={l} onClick={() => setGenLevel(l)} className={`px-3 py-1 rounded text-sm font-bold ${genLevel === l ? 'bg-white text-[#006699] shadow-sm' : 'text-gray-400'}`}>{l}</button>)}</div>
+                               </div>
+                               <div className="grid grid-cols-4 gap-3 mb-6">{PATTERNS.map(p => <div key={p.id} onClick={() => setGenPattern(p.id)} className={`p-3 rounded-lg border cursor-pointer ${genPattern === p.id ? 'border-[#FFB347] bg-[#FFF9F2]' : 'border-gray-100'}`}><div className="font-bold text-sm">{p.name}</div><div className="text-xs text-gray-500">{p.desc}</div></div>)}</div>
+                               <div className="flex justify-end gap-3 mb-4"><Button onClick={handleGenerate} disabled={isGenerating} className="w-48" variant={appMode === 'trial' ? 'trial' : 'primary'}>{isGenerating ? '生成中...' : appMode === 'trial' ? '🚀 體驗版生成' : '✨ AI 智能生成'}</Button></div>
+                               <div className="bg-gray-50 rounded-xl p-6 flex-1 overflow-auto border border-gray-200 min-h-[300px]">
+                                   {genResult ? <div className="space-y-4 animate-fade-in">{genResult.content.map((item, idx) => <div key={idx} className="bg-white p-4 rounded-lg shadow-sm border border-gray-100 hover:border-[#FFB347] group"><div className="flex justify-between mb-2"><span className="text-[10px] bg-orange-50 text-[#b37400] px-2 py-0.5 rounded font-bold">{item.type}</span></div><div className="text-lg font-medium text-gray-800 mb-1">{item.text}</div><div className="text-sm text-gray-400 font-mono mb-2">{item.pinyin}</div></div>)}</div> : <div className="h-full flex flex-col items-center justify-center text-gray-400"><Bot size={48} className="mb-2 opacity-20"/><p>請選擇設定並開始生成 ({appMode === 'trial' ? 'Mock Engine' : 'Gemini Engine'})</p></div>}
+                               </div>
+                           </Card>
+                       )}
+                        {activeTab === 'multimodal' && (
+                           <div className="grid grid-cols-12 gap-6 h-full">
+                               <div className="col-span-8 flex flex-col gap-6">
+                                   <Card className="flex-1 bg-black text-white relative flex items-center justify-center overflow-hidden group border-0 shadow-xl min-h-[300px]">
+                                       <div className="z-20 text-center px-8 relative">
+                                           <div className="inline-block p-4 rounded-full bg-white/10 backdrop-blur-md mb-4 border border-white/20 text-4xl shadow-lg animate-fade-in">{mmScenario.icon}</div>
+                                           <h2 className="text-4xl font-bold mb-2 text-white drop-shadow-md tracking-wide">{mmScenario.title}</h2>
+                                           <p className="text-gray-200 text-lg mb-8 font-light">{mmScenario.prompt}</p>
+                                           {!mmData ? <Button onClick={handleMmGenerate} disabled={isMmGen} className="mx-auto bg-[#FFB347] hover:bg-[#ff9f1a] text-gray-900 border-0 shadow-[0_0_20px_rgba(255,179,71,0.5)] transition-all hover:scale-105 px-8 py-3 text-lg font-bold">{isMmGen ? <><Loader2 className="animate-spin mr-2"/> 分析情境中...</> : <><Camera className="mr-2" size={20}/> 拍攝情境 & 生成教材</>}</Button> : <div className="animate-fade-in flex gap-3 justify-center"><Button onClick={() => setMmData(null)} className="bg-white/20 hover:bg-white/30 text-white border-white/50 backdrop-blur-md">重新拍攝</Button></div>}
+                                       </div>
+                                   </Card>
+                                   <Card title={mmData ? "AI 生成學習內容 (Generated Content)" : "等待生成..."} icon={FileText} className="h-1/2 overflow-hidden">
+                                       {mmData ? (
+                                           <div className="h-full flex flex-col animate-fade-in">
+                                               <div className="flex gap-2 mb-4 overflow-x-auto p-1">{mmData.visual_tags?.map((tag, i) => <span key={i} className="text-xs bg-blue-50 text-[#006699] px-2 py-1 rounded-full border border-blue-100 flex items-center gap-1 whitespace-nowrap"><Eye size={10}/> {tag}</span>)}</div>
+                                               <div className="flex-1 overflow-y-auto space-y-4 pr-2">{mmData.script.map((line, i) => <div key={i} className="flex gap-4 p-3 rounded-lg hover:bg-gray-50 transition-colors"><div className={`font-bold w-12 shrink-0 text-right ${line.speaker.includes('我') || line.speaker==='A' ? 'text-[#006699]' : 'text-[#FFB347]'}`}>{line.speaker}</div><div className="text-gray-700 text-lg leading-relaxed">{line.text}</div></div>)}</div>
+                                           </div>
+                                       ) : <div className="h-full flex flex-col items-center justify-center text-gray-300"><ImageIcon size={48} className="mb-4 opacity-20"/><p>點擊上方按鈕，AI 將為您生成情境對話</p></div>}
+                                   </Card>
+                               </div>
+                               <div className="col-span-4 flex flex-col gap-4">
+                                    <Card title="情境設置" icon={Sliders} className="flex-1">
+                                       <div className="space-y-4">
+                                           <div><label className="text-xs font-bold text-gray-500 mb-2 block uppercase tracking-wider">顯示模式</label><div className="flex bg-gray-100 p-1 rounded-lg"><button className="flex-1 py-1.5 rounded-md text-xs font-bold bg-white text-gray-800 shadow-sm">圖文並茂</button><button className="flex-1 py-1.5 rounded-md text-xs font-bold text-gray-500 hover:text-gray-700">純聽力</button></div></div>
+                                       </div>
+                                   </Card>
+                               </div>
+                           </div>
+                       )}
+                   </div>
+               </main>
+           );
+       };
+
+
+       // --- PART 3: MAIN APP SHELL (Combines both) ---
+      
+       const ModeSelectionModal = ({ isOpen, onClose, onSelectMode, currentKey }) => {
+           const [step, setStep] = useState(currentKey ? 'api' : 'select');
+           const [inputKey, setInputKey] = useState(currentKey || '');
+           const [showPassword, setShowPassword] = useState(false);
+
+
+           useEffect(() => {
+               if (isOpen && currentKey) setStep('api');
+               else if (isOpen) setStep('select');
+               setInputKey(currentKey || '');
+           }, [isOpen, currentKey]);
+
+
+           if (!isOpen) return null;
+
+
+           return (
+               <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in p-4">
+                   <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-gray-100">
+                       <div className="bg-[#006699] px-6 py-4 flex justify-between items-center text-white">
+                           <h3 className="text-xl font-bold flex items-center gap-2"><Settings size={20}/> 平台設定</h3>
+                           <button onClick={onClose} className="hover:bg-white/20 p-1 rounded-full"><X size={20}/></button>
+                       </div>
+                       <div className="p-6">
+                           {step === 'select' ? (
+                               <div className="space-y-4">
+                                   <p className="text-gray-600 text-center mb-6">請選擇您要使用的模式：</p>
+                                   <button onClick={() => onSelectMode('trial', '')} className="w-full p-4 rounded-xl border-2 border-emerald-100 hover:border-emerald-500 bg-emerald-50/50 hover:bg-emerald-50 transition-all group flex items-center gap-4 text-left">
+                                       <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform"><Rocket size={24}/></div>
+                                       <div><div className="font-bold text-gray-800 text-lg">體驗版 (Trial)</div><div className="text-xs text-gray-500">免 Key • 高擬真模擬引擎 • 快速體驗</div></div>
+                                   </button>
+                                   <button onClick={() => setStep('api')} className="w-full p-4 rounded-xl border-2 border-blue-100 hover:border-[#006699] bg-blue-50/50 hover:bg-blue-50 transition-all group flex items-center gap-4 text-left">
+                                       <div className="w-12 h-12 rounded-full bg-blue-100 text-[#006699] flex items-center justify-center group-hover:scale-110 transition-transform"><Gem size={24}/></div>
+                                       <div><div className="font-bold text-gray-800 text-lg">正式版 (Full)</div><div className="text-xs text-gray-500">需 Key • Gemini 2.5 Flash 真實 AI</div></div>
+                                   </button>
+                               </div>
+                           ) : (
+                               <div className="space-y-4">
+                                   <div className="flex items-center gap-2 text-[#006699] mb-2 cursor-pointer hover:underline" onClick={() => setStep('select')}><ArrowRight size={14} className="rotate-180"/> 返回選擇</div>
+                                   <p className="text-sm text-gray-500">請輸入 Google Gemini API Key。</p>
+                                   <div className="relative">
+                                       <input type={showPassword ? "text" : "password"} value={inputKey} onChange={(e) => setInputKey(e.target.value)} placeholder="AIzaSy..." className="w-full p-3 pr-10 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#006699] font-mono text-sm"/>
+                                       <button onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-gray-400 hover:text-gray-600">{showPassword ? <ArrowRight size={16} className="rotate-180"/> : <ArrowRight size={16}/>}</button>
+                                   </div>
+                                   <Button onClick={() => onSelectMode('full', inputKey)} className="w-full mt-4">確認並啟用 AI</Button>
+                               </div>
+                           )}
+                       </div>
+                   </div>
+               </div>
+           );
+       };
+
+
+       function MainApp() {
+           // Global State
+           const [appMode, setAppMode] = useState('trial');
+           const [apiKey, setApiKey] = useState('');
+           const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+          
+           // Navigation State (Default: Toolbox / Page 3)
+           const [currentView, setCurrentView] = useState('toolbox');
+
+
+           useEffect(() => {
+               const storedKey = localStorage.getItem('hua_yu_api_key');
+               const storedMode = localStorage.getItem('hua_yu_app_mode');
+               if (storedKey) { setApiKey(storedKey); setAppMode('full'); }
+               else if (storedMode === 'trial') { setAppMode('trial'); }
+               else { setTimeout(() => setIsSettingsOpen(true), 500); }
+           }, []);
+
+
+           const handleModeSelect = (mode, key) => {
+               setAppMode(mode);
+               localStorage.setItem('hua_yu_app_mode', mode);
+               if (mode === 'full' && key) { setApiKey(key); localStorage.setItem('hua_yu_api_key', key); }
+               setIsSettingsOpen(false);
+           };
+
+
+           return (
+               <div className="min-h-screen flex flex-col font-sans">
+                   <ModeSelectionModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} onSelectMode={handleModeSelect} currentKey={apiKey} />
+
+
+                   {/* Navbar */}
+                   <header className="bg-white shadow-sm sticky top-0 z-50 border-b border-gray-200">
+                       <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+                           <div className="flex items-center gap-4">
+                               <div className="flex items-center gap-2 cursor-pointer" onClick={() => setCurrentView('home')}>
+                                   <div className="w-9 h-9 bg-[#FFB347] rounded-lg flex items-center justify-center text-white font-bold text-xl shadow-sm">華</div>
+                                   <div className="flex flex-col">
+                                       <span className="text-lg font-bold tracking-tight text-[#006699] leading-tight">華語AI百寶箱</span>
+                                       <div className="flex items-center gap-2">
+                                           <span className="text-[10px] text-gray-400 font-medium tracking-wider">v6.4 Integrated</span>
+                                           {appMode === 'trial' ? <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 rounded flex items-center gap-1"><Rocket size={10}/> 體驗版</span> : <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 rounded flex items-center gap-1"><Gem size={10}/> 正式版</span>}
+                                       </div>
+                                   </div>
+                               </div>
+                              
+                               {/* Home Button Logic */}
+                               <div className="flex items-center border-l border-gray-200 pl-2 ml-2 md:pl-4 md:ml-2 gap-2">
+                                    <button
+                                       onClick={() => window.location.href = 'index.html'}
+                                       className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold transition-all text-gray-500 hover:bg-gray-100 hover:text-[#006699]"
+                                       title="首頁 (Home)"
+                                    >
+                                       <Home size={18} /> <span className="hidden md:inline">首頁</span>
+                                    </button>
+                                    <button
+                                       onClick={() => setCurrentView('toolbox')}
+                                       className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold transition-all ml-2 ${currentView === 'toolbox' ? 'bg-blue-100 text-[#006699] shadow-inner' : 'text-gray-500 hover:bg-gray-100 hover:text-[#006699]'}`}
+                                       title="百寶箱 (Toolbox)"
+                                    >
+                                       <Code size={18} /> <span className="hidden md:inline">百寶箱</span>
+                                    </button>
+                               </div>
+                           </div>
+                          
+                           <div className="flex items-center gap-3">
+                               <button onClick={() => setIsSettingsOpen(true)} className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${appMode === 'full' ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-emerald-50 text-emerald-600 border-emerald-200'}`}><Settings size={14}/> {appMode === 'full' ? '正式版設定' : '切換模式'}</button>
+                           </div>
+                       </div>
+                   </header>
+                  
+                   {/* View Switcher */}
+                   <div className="flex-1 flex flex-col">
+                       {currentView === 'home' ? (
+                           <HomeApp apiKey={apiKey} appMode={appMode} setAppMode={setAppMode} setIsSettingsOpen={setIsSettingsOpen} />
+                       ) : (
+                           <ToolboxApp apiKey={apiKey} appMode={appMode} />
+                       )}
+                   </div>
+               </div>
+           );
+       }
+
+
+       const root = createRoot(document.getElementById('root'));
+       root.render(<MainApp />);
+   </script>
+</body>
+</html>
+
